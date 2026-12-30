@@ -25,15 +25,16 @@ document.addEventListener('DOMContentLoaded', () => {
   // ------------------------------------------------------------------------
   // 1. INITIALIZE LENIS SMOOTH SCROLL (60FPS Momentum)
   // ------------------------------------------------------------------------
+  const prefersReducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   let lenis;
-  if (typeof Lenis !== 'undefined') {
+  if (typeof Lenis !== 'undefined' && !prefersReducedMotion) {
     lenis = new Lenis({
-      duration: 1.2,
+      duration: 1.05,
       easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
       orientation: 'vertical',
       gestureOrientation: 'vertical',
       smoothWheel: true,
-      wheelMultiplier: 1.1,
+      wheelMultiplier: 1.05,
       smoothTouch: false,
       touchMultiplier: 2
     });
@@ -48,7 +49,7 @@ document.addEventListener('DOMContentLoaded', () => {
       gsap.ticker.add((time) => {
         lenis.raf(time * 1000);
       });
-      gsap.ticker.lagSmoothing(0);
+      gsap.ticker.lagSmoothing(500, 33);
     } else {
       function raf(time) {
         lenis.raf(time);
@@ -77,6 +78,9 @@ document.addEventListener('DOMContentLoaded', () => {
   setTimeout(() => {
     if (introTextStage) {
       introTextStage.classList.add('visible');
+    }
+    if (introVideo && introVideo.preload !== 'auto') {
+      introVideo.preload = 'auto';
     }
   }, 400);
 
@@ -284,8 +288,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const utcSecs = String(now.getUTCSeconds()).padStart(2, '0');
     liveClockEl.textContent = `UTC ${utcHours}:${utcMins}:${utcSecs} // SEMESTER 06 // ACTIVE`;
   }
-  updateClock();
-  setInterval(updateClock, 1000);
+  if (liveClockEl) {
+    updateClock();
+    setInterval(updateClock, 1000);
+  }
 
   // ------------------------------------------------------------------------
   // 6. GALLERY & FULLSCREEN LIGHTBOX
@@ -415,14 +421,82 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // ------------------------------------------------------------------------
-  // 8. CONTACT FORM HANDLER
+  // 8. CONTACT FORM HANDLER (Google Sheets + Gmail via Apps Script Web App)
   // ------------------------------------------------------------------------
+  // Paste your deployed Apps Script Web App URL (ends with /exec) below.
+  // Source script: google-apps-script/Code.gs
+  const CONTACT_FORM_ENDPOINT = 'https://script.google.com/macros/s/AKfycbwDZVUq6BuW16VJL3QoUhBDg8KzWje5LMFL5V6umxExh1Lxjpx_jtKpLbvh00hzeCMR/exec';
+
   const contactForm = document.getElementById('contact-form');
   if (contactForm) {
-    contactForm.addEventListener('submit', (e) => {
+    const submitBtn = document.getElementById('contact-submit-btn') || contactForm.querySelector('button[type="submit"]');
+    const statusBox = document.getElementById('contact-form-status');
+    const defaultBtnHtml = submitBtn ? submitBtn.innerHTML : 'Transmit Message &rarr;';
+
+    function setContactStatus(message, type) {
+      if (!statusBox) return;
+      statusBox.textContent = message;
+      statusBox.classList.remove('is-success', 'is-error');
+      if (type) statusBox.classList.add(type === 'success' ? 'is-success' : 'is-error');
+      statusBox.hidden = false;
+    }
+
+    contactForm.addEventListener('submit', async (e) => {
       e.preventDefault();
-      alert('Thank you for contacting the Department of CSE (Data Science). Your dispatch has been received.');
-      contactForm.reset();
+
+      const name = (document.getElementById('contact-name')?.value || '').trim();
+      const email = (document.getElementById('contact-email')?.value || '').trim();
+      const subject = (document.getElementById('contact-subject')?.value || 'General Department Inquiry').trim();
+      const message = (document.getElementById('contact-message')?.value || '').trim();
+      const website = (document.getElementById('contact-website')?.value || '').trim();
+
+      if (!name || !email || !message) {
+        setContactStatus('Please fill in your name, email address, and message.', 'error');
+        return;
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        setContactStatus('Please enter a valid email address.', 'error');
+        return;
+      }
+
+      if (!CONTACT_FORM_ENDPOINT) {
+        setContactStatus('Form endpoint is not connected yet. Deploy google-apps-script/Code.gs and paste the /exec URL into CONTACT_FORM_ENDPOINT in assets/js/main.js.', 'error');
+        return;
+      }
+
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Transmitting...';
+      }
+      if (statusBox) statusBox.hidden = true;
+
+      try {
+        const body = new URLSearchParams({ name, email, subject, message, website });
+        const response = await fetch(CONTACT_FORM_ENDPOINT, {
+          method: 'POST',
+          body
+        });
+
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}`);
+        }
+
+        const result = await response.json();
+        if (!result || result.ok !== true) {
+          throw new Error((result && result.error) || 'Submission was rejected.');
+        }
+
+        setContactStatus('Thank you! Your query has been received and forwarded to the Department of CSE (Data Science).', 'success');
+        contactForm.reset();
+      } catch (err) {
+        console.error('Contact form submission failed:', err);
+        setContactStatus('Could not send your message right now. Please try again in a moment or email us directly.', 'error');
+      } finally {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.innerHTML = defaultBtnHtml;
+        }
+      }
     });
   }
 

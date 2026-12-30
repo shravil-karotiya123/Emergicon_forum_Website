@@ -472,6 +472,47 @@
   let coAutoTimer = null;
   let coResumeTimeout = null;
   let coIsInteracting = false;
+  let coRafId = null;
+  let coCards = [];
+  let coDots = [];
+  let lastCoActiveIndex = -1;
+  let isCoDragging = false;
+  let isCoInViewport = false;
+  let isCoreInViewport = false;
+  let isClubsInViewport = false;
+  let coreCards = [];
+  let coreDots = [];
+  let clubCards = [];
+  let focalNameEl = null;
+  let focalHeadEl = null;
+  let focalIdxEl = null;
+  let focalTagEl = null;
+  let viewportWidth = window.innerWidth;
+
+  window.addEventListener('resize', () => {
+    viewportWidth = window.innerWidth;
+  }, { passive: true });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      stopCoScrollerLoop();
+    } else if (isCoInViewport) {
+      wakeCoScroller();
+    }
+  });
+
+  function observeSectionVisibility(el, onChange) {
+    if (!el || !('IntersectionObserver' in window)) {
+      onChange(true);
+      return;
+    }
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        onChange(entry.isIntersecting);
+      });
+    }, { threshold: 0.05 });
+    observer.observe(el);
+  }
 
   // --------------------------------------------------------------------------
   // 3. INITIALIZATION ON DOM READY
@@ -495,7 +536,12 @@
 
     renderCoreTeamCards();
     renderCoreTeamDots();
+    coreCards = Array.from(coreCardsContainer.querySelectorAll('.orbit-card-3d'));
+    coreDots = coreDotsContainer ? Array.from(coreDotsContainer.querySelectorAll('.orbit-dot')) : [];
     updateCoreOrbitPositions(true);
+    observeSectionVisibility(coreOrbitStage, (visible) => {
+      isCoreInViewport = visible;
+    });
     startCoreAutoTimer();
     setupCoreControls();
   }
@@ -552,10 +598,10 @@
   }
 
   function updateCoreOrbitPositions(immediate = false) {
-    const cards = coreCardsContainer.querySelectorAll('.orbit-card-3d');
+    const cards = coreCards;
     const total = coreTeamData.length;
-    const isMobile = window.innerWidth <= 768;
-    const isTablet = window.innerWidth <= 1024 && !isMobile;
+    const isMobile = viewportWidth <= 768;
+    const isTablet = viewportWidth <= 1024 && !isMobile;
 
     const radiusX = isMobile ? 180 : (isTablet ? 290 : 400);
     const radiusZ = isMobile ? 130 : (isTablet ? 200 : 280);
@@ -575,9 +621,13 @@
       const scale = cos > 0 ? (0.85 + 0.30 * cos) : 0.68;
       const opacity = cos > 0 ? (0.35 + 0.65 * Math.pow(cos, 1.4)) : 0.15;
       const zIndex = Math.round((cos + 1) * 60);
-      const blur = Math.max(0, (1 - cos) * 5.5);
+      const blur = isMobile ? 0 : Math.max(0, (1 - cos) * 5.5);
 
-      card.style.transition = immediate ? 'none' : 'transform 0.7s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.7s, filter 0.7s';
+      card.style.transition = immediate
+        ? 'none'
+        : (isMobile
+          ? 'transform 0.7s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.7s'
+          : 'transform 0.7s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.7s, filter 0.7s');
       card.style.transform = `translate3d(${x.toFixed(1)}px, 0px, ${z.toFixed(1)}px) rotateY(${rotateY.toFixed(1)}deg) scale(${scale.toFixed(3)})`;
       card.style.opacity = opacity.toFixed(2);
       card.style.zIndex = zIndex;
@@ -592,14 +642,9 @@
       }
     });
 
-    if (coreDotsContainer) {
-      const dots = coreDotsContainer.querySelectorAll('.orbit-dot');
-      dots.forEach((dot, i) => {
-        if (i === activeCoreIndex) {
-          dot.classList.add('active');
-        } else {
-          dot.classList.remove('active');
-        }
+    if (coreDots.length) {
+      coreDots.forEach((dot, i) => {
+        dot.classList.toggle('active', i === activeCoreIndex);
       });
     }
   }
@@ -622,7 +667,7 @@
   function startCoreAutoTimer() {
     stopCoreAutoTimer();
     coreAutoTimer = setInterval(() => {
-      if (!isCoreInteracting && !isModalOpen) {
+      if (!isCoreInteracting && !isModalOpen && isCoreInViewport && !document.hidden) {
         nextCoreMember();
       }
     }, 4000);
@@ -749,9 +794,19 @@
 
     renderCoScrollerCards();
     renderCoScrollerDots();
+    coCards = Array.from(coCardsRing.querySelectorAll('.co-3d-card'));
+    coDots = coDotsWrap ? Array.from(coDotsWrap.querySelectorAll('.co-scroller-dot')) : [];
+    updateCoScrollerPositions(true);
     setupCoScrollerControls();
+    observeSectionVisibility(coScrollerStage, (visible) => {
+      isCoInViewport = visible;
+      if (visible) {
+        wakeCoScroller();
+      } else if (!isCoDragging) {
+        stopCoScrollerLoop();
+      }
+    });
     startCoAutoTimer();
-    requestAnimationFrame(renderCoScrollerLoop);
   }
 
   function renderCoScrollerCards() {
@@ -812,11 +867,12 @@
 
   function startCoAutoTimer() {
     stopCoAutoTimer();
-    const isMobile = window.innerWidth <= 768;
+    const isMobile = viewportWidth <= 768;
     const interval = isMobile ? 6800 : 5500;
     coAutoTimer = setInterval(() => {
-      if (!coIsInteracting && !isModalOpen) {
+      if (!coIsInteracting && !isModalOpen && isCoInViewport && !document.hidden) {
         coTargetOffset = Math.round(coTargetOffset) + 1;
+        wakeCoScroller();
       }
     }, interval);
   }
@@ -834,6 +890,7 @@
       prevBtn.addEventListener('click', () => {
         pauseCoAuto();
         coTargetOffset = Math.round(coTargetOffset) - 1;
+        wakeCoScroller();
       });
     }
 
@@ -841,6 +898,7 @@
       nextBtn.addEventListener('click', () => {
         pauseCoAuto();
         coTargetOffset = Math.round(coTargetOffset) + 1;
+        wakeCoScroller();
       });
     }
 
@@ -856,6 +914,7 @@
           if (diff > total / 2) diff -= total;
           if (diff < -total / 2) diff += total;
           coTargetOffset = Math.round(coTargetOffset) + diff;
+          wakeCoScroller();
         }
       });
     }
@@ -879,18 +938,18 @@
       } else {
         // Side card clicked -> smoothly fly to center and activate
         coTargetOffset = Math.round(coCurrentOffset + diff);
+        wakeCoScroller();
       }
     });
 
     // Pointer Drag Physics with Inertia
-    let isDragging = false;
     let startX = 0;
     let lastX = 0;
     let lastTime = 0;
     let velocityX = 0;
 
     coScrollerStage.addEventListener('pointerdown', (e) => {
-      isDragging = true;
+      isCoDragging = true;
       startX = e.clientX;
       lastX = e.clientX;
       lastTime = performance.now();
@@ -900,7 +959,7 @@
     });
 
     window.addEventListener('pointermove', (e) => {
-      if (!isDragging) return;
+      if (!isCoDragging) return;
       const now = performance.now();
       const dt = Math.max(1, now - lastTime);
       const dx = e.clientX - lastX;
@@ -908,14 +967,15 @@
       lastX = e.clientX;
       lastTime = now;
 
-      const sensitivity = window.innerWidth <= 768 ? 140 : 250;
+      const sensitivity = viewportWidth <= 768 ? 140 : 250;
       coTargetOffset -= (dx / sensitivity);
       coCurrentOffset = coTargetOffset; // direct responsiveness
-    });
+      updateCoScrollerPositions(true);
+    }, { passive: true });
 
     window.addEventListener('pointerup', () => {
-      if (!isDragging) return;
-      isDragging = false;
+      if (!isCoDragging) return;
+      isCoDragging = false;
       coScrollerStage.classList.remove('is-dragging');
 
       // Add fling inertia
@@ -924,6 +984,7 @@
       }
       // Settle smoothly on the nearest integer card
       coTargetOffset = Math.round(coTargetOffset);
+      wakeCoScroller();
     });
 
     // Mouse Wheel Support (Horizontal or Shift+Vertical or DeltaX)
@@ -934,6 +995,7 @@
         pauseCoAuto();
         const dir = delta > 0 ? 1 : -1;
         coTargetOffset = Math.round(coTargetOffset) + dir;
+        wakeCoScroller();
       }
     }, { passive: false });
 
@@ -943,10 +1005,12 @@
         e.preventDefault();
         pauseCoAuto();
         coTargetOffset = Math.round(coTargetOffset) + 1;
+        wakeCoScroller();
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
         pauseCoAuto();
         coTargetOffset = Math.round(coTargetOffset) - 1;
+        wakeCoScroller();
       } else if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         const total = coTeamData.length;
@@ -959,39 +1023,52 @@
     coScrollerStage.addEventListener('mouseenter', () => {
       pauseCoAuto();
     });
+
+    window.addEventListener('resize', () => {
+      updateCoScrollerPositions(true);
+    }, { passive: true });
   }
 
-  function renderCoScrollerLoop() {
-    if (!coScrollerStage || !coCardsRing) return;
+  function wakeCoScroller() {
+    if (coRafId !== null || document.hidden || !coScrollerStage || !coCardsRing) return;
+    coRafId = requestAnimationFrame(renderCoScrollerLoop);
+  }
 
-    const isMobile = window.innerWidth <= 768;
-    const isTablet = window.innerWidth <= 1024 && !isMobile;
+  function stopCoScrollerLoop() {
+    if (coRafId !== null) {
+      cancelAnimationFrame(coRafId);
+      coRafId = null;
+    }
+  }
 
-    // Smoother, relaxed Lerp Spring Interpolation (slower & calmer glide)
-    const lerpSpeed = isMobile ? 0.075 : 0.09;
-    coCurrentOffset += (coTargetOffset - coCurrentOffset) * lerpSpeed;
+  function updateCoScrollerPositions(forceIndexUpdate = false) {
+    if (!coCards.length) return;
 
-    const cards = coCardsRing.querySelectorAll('.co-3d-card');
+    const isMobile = viewportWidth <= 768;
+    const isTablet = viewportWidth <= 1024 && !isMobile;
     const total = coTeamData.length;
-
     const normActiveIndex = ((Math.round(coCurrentOffset) % total) + total) % total;
 
-    // Update active index indicator
-    if (coIndexDisplay) {
-      const displayNum = String(normActiveIndex + 1).padStart(2, '0');
-      coIndexDisplay.textContent = `${displayNum} // ${String(total).padStart(2, '0')}`;
+    if (forceIndexUpdate || normActiveIndex !== lastCoActiveIndex) {
+      lastCoActiveIndex = normActiveIndex;
+      if (coIndexDisplay) {
+        const displayNum = String(normActiveIndex + 1).padStart(2, '0');
+        coIndexDisplay.textContent = `${displayNum} // ${String(total).padStart(2, '0')}`;
+      }
+      if (coDots.length) {
+        coDots.forEach((dot, i) => {
+          dot.classList.toggle('active', i === normActiveIndex);
+        });
+      }
     }
 
-    // Update dots indicator
-    if (coDotsWrap) {
-      const dots = coDotsWrap.querySelectorAll('.co-scroller-dot');
-      dots.forEach((dot, i) => {
-        dot.classList.toggle('active', i === normActiveIndex);
-      });
-    }
+    const angleStep = isMobile ? 0.32 : (isTablet ? 0.24 : 0.20);
+    const radius = isMobile ? 280 : (isTablet ? 520 : 680);
+    const rotStep = isMobile ? 10 : (isTablet ? 14 : 16);
+    const scaleStep = isMobile ? 0.11 : 0.085;
 
-    // Position each card on the 3D Cylindrical Arc
-    cards.forEach((card, index) => {
+    for (let index = 0; index < coCards.length; index++) {
+      const card = coCards[index];
       let diff = (index - coCurrentOffset) % total;
       if (diff > total / 2) diff -= total;
       if (diff < -total / 2) diff += total;
@@ -1000,29 +1077,29 @@
 
       // Performance cull cards outside panoramic field of view
       if (absDiff > 5.2) {
-        card.style.opacity = '0';
-        card.style.visibility = 'hidden';
-        card.style.pointerEvents = 'none';
-        return;
+        if (card.style.visibility !== 'hidden') {
+          card.style.opacity = '0';
+          card.style.visibility = 'hidden';
+          card.style.pointerEvents = 'none';
+        }
+        continue;
       }
 
-      card.style.visibility = 'visible';
-      card.style.pointerEvents = 'auto';
+      if (card.style.visibility !== 'visible') {
+        card.style.visibility = 'visible';
+        card.style.pointerEvents = 'auto';
+      }
 
-      // Cylindrical Arc Trigonometry tailored for compact mobile view
-      const angle = diff * (isMobile ? 0.32 : (isTablet ? 0.24 : 0.20));
-      const radius = isMobile ? 280 : (isTablet ? 520 : 680);
+      const angle = diff * angleStep;
       const x = Math.sin(angle) * radius;
       const z = (Math.cos(angle) - 1) * radius * 0.85;
-      const rotateY = -diff * (isMobile ? 10 : (isTablet ? 14 : 16));
-      const scale = Math.max(0.68, 1.05 - absDiff * (isMobile ? 0.11 : 0.085));
-      const opacity = Math.max(0, 1.0 - absDiff * 0.14);
-      const brightness = Math.max(0.65, 1.02 - absDiff * 0.09);
+      const rotateY = -diff * rotStep;
+      const scale = Math.max(0.68, 1.05 - absDiff * scaleStep);
+      const opacity = Math.max(0, 1.0 - absDiff * 0.15);
       const zIndex = Math.round(100 - absDiff * 12);
 
       card.style.transform = `translate3d(${x.toFixed(1)}px, 0px, ${z.toFixed(1)}px) rotateY(${rotateY.toFixed(1)}deg) scale(${scale.toFixed(3)})`;
       card.style.opacity = opacity.toFixed(2);
-      card.style.filter = `brightness(${brightness.toFixed(2)})`;
       card.style.zIndex = zIndex;
 
       if (absDiff < 0.42) {
@@ -1032,9 +1109,29 @@
         card.classList.remove('is-active');
         card.setAttribute('aria-hidden', 'true');
       }
-    });
+    }
+  }
 
-    requestAnimationFrame(renderCoScrollerLoop);
+  function renderCoScrollerLoop() {
+    coRafId = null;
+    if (!coScrollerStage || !coCardsRing || document.hidden) return;
+
+    const isMobile = viewportWidth <= 768;
+    const lerpSpeed = isMobile ? 0.075 : 0.09;
+    const diff = coTargetOffset - coCurrentOffset;
+
+    if (Math.abs(diff) < 0.001) {
+      coCurrentOffset = coTargetOffset;
+      updateCoScrollerPositions();
+      return; // Sleep at 0% CPU until next interaction or auto-scroll tick
+    }
+
+    coCurrentOffset += diff * lerpSpeed;
+    updateCoScrollerPositions();
+
+    if (isCoInViewport || isCoDragging) {
+      coRafId = requestAnimationFrame(renderCoScrollerLoop);
+    }
   }
 
   // --------------------------------------------------------------------------
@@ -1048,7 +1145,15 @@
     if (!clubsStage || !clubsCardsWrap) return;
 
     renderClubsCards();
+    clubCards = Array.from(clubsCardsWrap.querySelectorAll('.club-pinwheel-card'));
+    focalNameEl = document.getElementById('focal-club-name');
+    focalHeadEl = document.getElementById('focal-club-head');
+    focalIdxEl = document.getElementById('focal-club-idx');
+    focalTagEl = document.getElementById('focal-club-tag');
     updateClubsPositions(true);
+    observeSectionVisibility(clubsStage, (visible) => {
+      isClubsInViewport = visible;
+    });
     startClubAutoTimer();
     setupClubsControls();
   }
@@ -1062,7 +1167,7 @@
            aria-label="Explore ${club.clubName}, Lead ${club.headName}">
         
         <div class="club-card-photo-wrap">
-          <img src="${club.photo}" alt="${club.headName}" class="club-card-photo" loading="lazy">
+          <img src="${club.photo}" alt="${club.headName}" class="club-card-photo" loading="lazy" decoding="async">
           
           <!-- Numbered Pinwheel Corner Index Badge (Matching Reference) -->
           <span class="club-corner-badge font-mono">${club.index}</span>
@@ -1091,10 +1196,10 @@
   }
 
   function updateClubsPositions(immediate = false) {
-    const cards = clubsCardsWrap.querySelectorAll('.club-pinwheel-card');
+    const cards = clubCards;
     const total = clubsData.length;
-    const isMobile = window.innerWidth <= 768;
-    const isTablet = window.innerWidth <= 1024 && !isMobile;
+    const isMobile = viewportWidth <= 768;
+    const isTablet = viewportWidth <= 1024 && !isMobile;
 
     // Elliptical radial dimensions for 360° overlapping cluster
     const radiusX = isMobile ? 140 : (isTablet ? 240 : 340);
@@ -1137,15 +1242,10 @@
     // Synchronize Central Focal Hub Content
     if (clubsFocalHub) {
       const activeClub = clubsData[activeClubIndex];
-      const nameEl = document.getElementById('focal-club-name');
-      const headEl = document.getElementById('focal-club-head');
-      const idxEl = document.getElementById('focal-club-idx');
-      const tagEl = document.getElementById('focal-club-tag');
-
-      if (nameEl) nameEl.textContent = activeClub.clubName;
-      if (headEl) headEl.textContent = activeClub.headName;
-      if (idxEl) idxEl.textContent = `${activeClub.index} // 10`;
-      if (tagEl) tagEl.textContent = activeClub.tagline;
+      if (focalNameEl) focalNameEl.textContent = activeClub.clubName;
+      if (focalHeadEl) focalHeadEl.textContent = activeClub.headName;
+      if (focalIdxEl) focalIdxEl.textContent = `${activeClub.index} // 10`;
+      if (focalTagEl) focalTagEl.textContent = activeClub.tagline;
     }
   }
 
@@ -1167,7 +1267,7 @@
   function startClubAutoTimer() {
     stopClubAutoTimer();
     clubAutoTimer = setInterval(() => {
-      if (!isClubInteracting && !isModalOpen) {
+      if (!isClubInteracting && !isModalOpen && isClubsInViewport && !document.hidden) {
         nextClub();
       }
     }, 3500);

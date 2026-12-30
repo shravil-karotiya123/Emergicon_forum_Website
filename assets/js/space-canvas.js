@@ -1,6 +1,7 @@
 /**
  * EMERGICON — Calibrated Ambient Starfield & Nebula Canvas
- * Softened by 30% to provide elegant background depth without competing with content
+ * Optimized for smooth 60fps UI: throttled draw rate, no per-star save/restore,
+ * mobile density cap, visibilitychange pause, and reduced-motion support.
  */
 
 (function () {
@@ -9,33 +10,28 @@
   const canvas = document.getElementById('space-canvas');
   if (!canvas) return;
 
-  const ctx = canvas.getContext('2d');
-  let width = (canvas.width = window.innerWidth);
-  let height = (canvas.height = window.innerHeight);
+  const ctx = canvas.getContext('2d', { alpha: true });
+  const prefersReducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const isCoarsePointer = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
 
-  // Responsive Star Density (slightly reduced for clean background)
-  const STAR_COUNT = Math.floor((width * height) / 8500);
-  const stars = [];
+  let width = 0;
+  let height = 0;
+  let stars = [];
+  let rafId = null;
+  let isRunning = false;
+  let lastFrameTime = 0;
+  let resizeTimer = null;
 
-  window.addEventListener('resize', () => {
-    width = canvas.width = window.innerWidth;
-    height = canvas.height = window.innerHeight;
-  });
+  const FRAME_INTERVAL = isCoarsePointer ? 48 : 33; // ~20fps mobile / ~30fps desktop (stars drift slowly)
 
-  // Star Class with Softened Brightness
   class Star {
     constructor() {
-      this.reset();
-      this.y = Math.random() * height; // Initial distribution
-    }
-
-    reset() {
       this.x = Math.random() * width;
       this.y = Math.random() * height;
-      this.size = Math.random() * 1.4 + 0.3; // Delicate stars
-      this.baseAlpha = Math.random() * 0.45 + 0.15; // Max 0.6 alpha (softened by 30%)
+      this.size = Math.random() * 1.4 + 0.3;
+      this.baseAlpha = Math.random() * 0.45 + 0.15;
       this.alpha = this.baseAlpha;
-      this.speed = Math.random() * 0.18 + 0.05;
+      this.speed = (Math.random() * 0.18 + 0.05) * (isCoarsePointer ? 1.8 : 1.4);
       this.twinkleSpeed = Math.random() * 0.015 + 0.005;
       this.twinkleOffset = Math.random() * Math.PI * 2;
     }
@@ -48,35 +44,85 @@
       }
       this.alpha = this.baseAlpha + Math.sin(time * this.twinkleSpeed + this.twinkleOffset) * 0.12;
     }
+  }
 
-    draw(ctx) {
-      ctx.save();
-      ctx.fillStyle = '#FFFFFF';
-      ctx.globalAlpha = Math.max(0.08, Math.min(0.65, this.alpha));
-      ctx.beginPath();
-      ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
+  function configureSize() {
+    width = canvas.width = window.innerWidth;
+    height = canvas.height = window.innerHeight;
+
+    const isMobile = width <= 768 || isCoarsePointer;
+    const divisor = isMobile ? 16000 : 9500;
+    const maxStars = isMobile ? 55 : 140;
+    const targetCount = Math.min(maxStars, Math.max(24, Math.floor((width * height) / divisor)));
+
+    if (stars.length > targetCount) {
+      stars.length = targetCount;
+    } else {
+      while (stars.length < targetCount) {
+        stars.push(new Star());
+      }
     }
   }
 
-  // Initialize Stars
-  for (let i = 0; i < STAR_COUNT; i++) {
-    stars.push(new Star());
-  }
-
-  // Master Render Loop
-  let lastTime = 0;
-  function loop(currentTime) {
+  function drawFrame(time) {
     ctx.clearRect(0, 0, width, height);
+    ctx.fillStyle = '#FFFFFF';
+    const t = time * 0.05;
 
     for (let i = 0; i < stars.length; i++) {
-      stars[i].update(currentTime * 0.05);
-      stars[i].draw(ctx);
+      const s = stars[i];
+      if (!prefersReducedMotion) {
+        s.update(t);
+      }
+      ctx.globalAlpha = Math.max(0.08, Math.min(0.65, s.alpha));
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.size, 0, Math.PI * 2);
+      ctx.fill();
     }
-
-    requestAnimationFrame(loop);
+    ctx.globalAlpha = 1;
   }
 
-  requestAnimationFrame(loop);
+  function loop(currentTime) {
+    if (!isRunning) return;
+    if (currentTime - lastFrameTime >= FRAME_INTERVAL) {
+      lastFrameTime = currentTime;
+      drawFrame(currentTime);
+    }
+    rafId = requestAnimationFrame(loop);
+  }
+
+  function start() {
+    if (prefersReducedMotion || document.hidden || isRunning) return;
+    isRunning = true;
+    lastFrameTime = 0;
+    rafId = requestAnimationFrame(loop);
+  }
+
+  function stop() {
+    isRunning = false;
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+  }
+
+  window.addEventListener('resize', () => {
+    if (resizeTimer) clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      configureSize();
+      if (prefersReducedMotion) drawFrame(0);
+    }, 200);
+  }, { passive: true });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      stop();
+    } else {
+      start();
+    }
+  });
+
+  configureSize();
+  drawFrame(0);
+  start();
 })();

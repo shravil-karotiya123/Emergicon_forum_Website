@@ -439,15 +439,25 @@
   border-radius: var(--radius-lg);
   overflow: hidden;
   position: relative;
-  aspect-ratio: 16 / 11;
+  display: flex;
+  flex-direction: column;
   box-shadow: var(--shadow-md);
 }
 
+.about-photo-wrap {
+  width: 100%;
+  aspect-ratio: 1600 / 987;
+  overflow: hidden;
+  background: #05080E;
+}
+
 .about-photo {
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  filter: contrast(1.05) brightness(0.85);
+  object-position: center center;
+  filter: contrast(1.03) brightness(0.96);
   transition: transform 0.6s ease;
 }
 
@@ -456,17 +466,10 @@
 }
 
 .about-badge-overlay {
-  position: absolute;
-  bottom: 1.25rem;
-  left: 1.25rem;
-  right: 1.25rem;
-  background: rgba(14, 20, 34, 0.88);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(56, 189, 248, 0.25);
-  padding: 0.85rem 1.15rem;
-  border-radius: var(--radius-sm);
-  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
+  position: relative;
+  background: rgba(14, 20, 34, 0.94);
+  border-top: 1px solid rgba(56, 189, 248, 0.25);
+  padding: 0.9rem 1.2rem;
 }
 
 .about-badge-tag {
@@ -761,9 +764,7 @@
   height: 410px;
   margin-top: -205px;
   margin-left: -145px;
-  background: rgba(14, 20, 34, 0.88);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  background: rgba(14, 20, 34, 0.94);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
   overflow: hidden;
@@ -771,7 +772,7 @@
   flex-direction: column;
   box-shadow: 0 15px 35px rgba(0, 0, 0, 0.7);
   transform-style: preserve-3d;
-  will-change: transform, opacity, filter;
+  will-change: transform, opacity;
   cursor: pointer;
   outline: none;
 }
@@ -971,10 +972,10 @@
   top: 40%;
   left: 50%;
   transform: translate(-50%, -50%);
-  width: 600px;
-  height: 350px;
-  background: radial-gradient(ellipse at center, rgba(56, 189, 248, 0.14) 0%, rgba(0, 240, 255, 0.05) 45%, transparent 75%);
-  filter: blur(60px);
+  width: 760px;
+  height: 460px;
+  background: radial-gradient(ellipse at center, rgba(56, 189, 248, 0.14) 0%, rgba(0, 240, 255, 0.06) 35%, rgba(0, 240, 255, 0.015) 60%, transparent 78%);
+  pointer-events: none;
 }
 
 .co-space-neural-lines {
@@ -1066,9 +1067,7 @@
   height: 350px;
   margin-top: -175px;
   margin-left: -115px;
-  background: rgba(12, 18, 30, 0.94);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  background: rgba(12, 18, 30, 0.96);
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: var(--radius-lg);
   overflow: hidden;
@@ -1076,7 +1075,7 @@
   flex-direction: column;
   box-shadow: 0 20px 45px rgba(0, 0, 0, 0.85);
   transform-style: preserve-3d;
-  will-change: transform, opacity, filter;
+  will-change: transform, opacity;
   cursor: pointer;
   outline: none;
   pointer-events: auto;
@@ -1296,8 +1295,8 @@
   position: fixed;
   inset: 0;
   background: rgba(3, 5, 8, 0.94);
-  backdrop-filter: blur(28px);
-  -webkit-backdrop-filter: blur(28px);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   z-index: 3100;
   display: flex;
   align-items: center;
@@ -1873,15 +1872,13 @@
   margin-top: -240px;
   transform-origin: center center;
   transform-style: preserve-3d;
-  will-change: transform, opacity, filter;
+  will-change: transform, opacity;
   transition: box-shadow 0.4s ease, border-color 0.4s ease;
   border-radius: var(--radius-lg);
 }
 
 .carousel-card-inner {
-  background: rgba(14, 20, 34, 0.88);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  background: rgba(14, 20, 34, 0.94);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
   overflow: hidden;
@@ -2638,6 +2635,46 @@
   border-color: var(--text-accent);
 }
 
+.contact-hp-field {
+  position: absolute;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.contact-form .btn[disabled] {
+  opacity: 0.65;
+  cursor: wait;
+  transform: none;
+}
+
+.contact-form-status {
+  margin-top: 0.25rem;
+  padding: 0.75rem 1rem;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-body);
+  font-size: 0.84rem;
+  line-height: 1.45;
+  border: 1px solid var(--border-subtle);
+  background: rgba(14, 20, 34, 0.9);
+  color: var(--text-primary);
+}
+
+.contact-form-status.is-success {
+  border-color: rgba(16, 185, 129, 0.45);
+  background: rgba(16, 185, 129, 0.12);
+  color: #A7F3D0;
+}
+
+.contact-form-status.is-error {
+  border-color: rgba(239, 68, 68, 0.45);
+  background: rgba(239, 68, 68, 0.12);
+  color: #FECACA;
+}
+
 /* --------------------------------------------------------------------------
    11. LIGHTBOX & RSVP MODALS
    -------------------------------------------------------------------------- */
@@ -2765,8 +2802,8 @@
   position: fixed;
   inset: 0;
   background: rgba(3, 5, 8, 0.94);
-  backdrop-filter: blur(28px);
-  -webkit-backdrop-filter: blur(28px);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   z-index: 3000;
   display: flex;
   justify-content: center;
@@ -3343,8 +3380,8 @@
 }
 
 @keyframes coreBlink {
-  0%, 100% { opacity: 0.6; filter: drop-shadow(0 0 4px #00F0FF); }
-  50% { opacity: 1; filter: drop-shadow(0 0 10px #00F0FF); }
+  0%, 100% { opacity: 0.55; transform: scale(0.92); transform-origin: 80px 134px; }
+  50% { opacity: 1; transform: scale(1.18); transform-origin: 80px 134px; }
 }
 
 .robot-antenna-orb {
@@ -3691,7 +3728,8 @@
 
 /* Reduced Motion Support */
 @media (prefers-reduced-motion: reduce) {
-  .robot-floating-body, .robot-ground-shadow, .robot-thruster-glow {
+  .robot-floating-body, .robot-ground-shadow, .robot-thruster-glow,
+  .robot-core-pulse, .robot-antenna-orb {
     animation: none !important;
   }
 }
@@ -3782,4 +3820,37 @@
   .co-card-track { font-size: 0.62rem; }
   .co-card-role-badge { font-size: 0.56rem; }
   .co-floating-logo { display: none; }
+}
+
+/* Disable hand gesture UI & lighter GPU compositing on mobile / touch devices (no desktop impact) */
+@media (max-width: 768px), (pointer: coarse) {
+  #robot-assistant-root,
+  #air-cursor,
+  .gun-blast-impact,
+  #gesture-video,
+  .showcase-gesture-hint {
+    display: none !important;
+  }
+  .robot-speech-bubble,
+  .clubs-focal-hub,
+  .co-scroller-btn,
+  .orbit-btn,
+  .clubs-btn,
+  .carousel-btn,
+  .member-contact-overlay,
+  .btn-outline {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+  .co-3d-card,
+  .orbit-card-3d,
+  .carousel-3d-card {
+    will-change: transform;
+  }
+  .co-floating-logo {
+    filter: none;
+  }
+  .co-space-neural-lines {
+    box-shadow: none;
+  }
 }

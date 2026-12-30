@@ -79,12 +79,25 @@
   // 3. INITIALIZATION ON DOM READY
   // --------------------------------------------------------------------------
   document.addEventListener('DOMContentLoaded', () => {
+    const mqMobile = window.matchMedia && window.matchMedia('(max-width: 768px), (pointer: coarse)').matches;
+    const uaMobile = Boolean(
+      (navigator.userAgentData && navigator.userAgentData.mobile) ||
+      /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent || '')
+    );
+    const isMobile = mqMobile || uaMobile;
+    rootEl = document.getElementById('robot-assistant-root');
+
+    if (isMobile) {
+      isHidden = true;
+      if (rootEl) rootEl.style.display = 'none';
+      return;
+    }
+
     if (sessionStorage.getItem('emergicon_robot_hidden') === 'true') {
       isHidden = true;
       return;
     }
 
-    rootEl = document.getElementById('robot-assistant-root');
     if (!rootEl) {
       rootEl = document.createElement('div');
       rootEl.id = 'robot-assistant-root';
@@ -158,10 +171,6 @@
                   <stop offset="0%" stop-color="#050810"/>
                   <stop offset="100%" stop-color="#0A1124"/>
                 </linearGradient>
-                <filter id="cyanGlow" x="-20%" y="-20%" width="140%" height="140%">
-                  <feGaussianBlur stdDeviation="3" result="blur"/>
-                  <feComposite in="SourceGraphic" in2="blur" operator="over"/>
-                </filter>
                 <radialGradient id="thrusterGlowGrad" cx="50%" cy="50%" r="50%">
                   <stop offset="0%" stop-color="#3BA6FF" stop-opacity="0.8"/>
                   <stop offset="70%" stop-color="#00F0FF" stop-opacity="0.2"/>
@@ -178,7 +187,8 @@
               <rect x="62" y="122" width="36" height="24" rx="6" fill="url(#robotDarkPlate)"/>
               
               <!-- Glowing Department Core Emblem -->
-              <circle cx="80" cy="134" r="5" fill="#00F0FF" filter="url(#cyanGlow)" class="robot-core-pulse"/>
+              <circle cx="80" cy="134" r="9" fill="#00F0FF" opacity="0.22" class="robot-core-pulse"/>
+              <circle cx="80" cy="134" r="5" fill="#00F0FF" class="robot-core-pulse"/>
 
               <!-- Articulated Robot Arms -->
               <rect x="34" y="118" width="12" height="36" rx="6" fill="url(#robotArmor)" stroke="#3BA6FF" stroke-width="1" class="robot-arm-left"/>
@@ -191,7 +201,8 @@
               <g class="robot-head-group">
                 <!-- Antenna -->
                 <line x1="80" y1="28" x2="80" y2="44" stroke="#3BA6FF" stroke-width="2.5" stroke-linecap="round"/>
-                <circle cx="80" cy="26" r="4" fill="#00F0FF" filter="url(#cyanGlow)" class="robot-antenna-orb"/>
+                <circle cx="80" cy="26" r="7" fill="#00F0FF" opacity="0.25" class="robot-antenna-orb"/>
+                <circle cx="80" cy="26" r="4" fill="#00F0FF" class="robot-antenna-orb"/>
 
                 <!-- Head Armor Body -->
                 <rect x="36" y="42" width="88" height="60" rx="22" fill="url(#robotArmor)" stroke="#3BA6FF" stroke-width="1.5"/>
@@ -202,10 +213,10 @@
                 <!-- Glowing Cyan Interactive Eyes (Track Cursor) -->
                 <g id="robot-eyes-container">
                   <circle cx="64" cy="72" r="9" fill="#030712"/>
-                  <circle id="robot-eye-left" cx="64" cy="72" r="6" fill="#00F0FF" filter="url(#cyanGlow)" class="robot-pupil"/>
+                  <circle id="robot-eye-left" cx="64" cy="72" r="6" fill="#00F0FF" class="robot-pupil"/>
 
                   <circle cx="96" cy="72" r="9" fill="#030712"/>
-                  <circle id="robot-eye-right" cx="96" cy="72" r="6" fill="#00F0FF" filter="url(#cyanGlow)" class="robot-pupil"/>
+                  <circle id="robot-eye-right" cx="96" cy="72" r="6" fill="#00F0FF" class="robot-pupil"/>
                 </g>
 
                 <!-- Visor Glass Reflection Stripe -->
@@ -283,7 +294,14 @@
     const tryBtn = document.getElementById('robot-try-gestures-btn');
     const skipBtn = document.getElementById('robot-skip-btn');
 
-    if (tryBtn) tryBtn.addEventListener('click', () => renderStep(0));
+    if (tryBtn) {
+      tryBtn.addEventListener('click', () => {
+        if (window.EmergiconGestures && typeof window.EmergiconGestures.start === 'function') {
+          window.EmergiconGestures.start();
+        }
+        renderStep(0);
+      });
+    }
     if (skipBtn) skipBtn.addEventListener('click', minimizeAssistant);
   }
 
@@ -398,7 +416,7 @@
       </div>
       <h4 class="robot-bubble-title">🚀 You're All Set!</h4>
       <p class="robot-bubble-text">
-        The AI camera engine is running seamlessly in the background. Move your hand in front of your camera to take control anytime!
+        The AI camera engine is now enabled! Move your hand in front of your camera to take control anytime.
       </p>
       <div class="robot-bubble-actions">
         <button id="robot-explore-btn" class="btn btn-primary robot-action-btn" style="width: 100%;">
@@ -412,31 +430,57 @@
   }
 
   // --------------------------------------------------------------------------
-  // 7. INTERACTIVE EYE GAZE TRACKING (PUPILS FOLLOW USER CURSOR)
+  // 7. INTERACTIVE EYE GAZE TRACKING (DESKTOP ONLY, CACHED RECT + rAF)
   // --------------------------------------------------------------------------
   function initEyeTracking() {
-    window.addEventListener('pointermove', (e) => {
-      if (!eyeLeftEl || !eyeRightEl || isMinimized) return;
+    if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) return;
 
+    let botCenterX = 0;
+    let botCenterY = 0;
+    let pendingPointerX = 0;
+    let pendingPointerY = 0;
+    let eyeRafId = null;
+
+    function updateBotCenter() {
+      if (!rootEl) return;
       const rect = rootEl.getBoundingClientRect();
-      const botCenterX = rect.left + 80;
-      const botCenterY = rect.top + 72;
+      botCenterX = rect.left + 80;
+      botCenterY = rect.top + 72;
+    }
 
-      const deltaX = e.clientX - botCenterX;
-      const deltaY = e.clientY - botCenterY;
-      const angle = Math.atan2(deltaY, deltaX);
+    updateBotCenter();
+    window.addEventListener('resize', updateBotCenter, { passive: true });
+    if (rootEl) {
+      const boundsObserver = new MutationObserver(() => {
+        setTimeout(updateBotCenter, 850);
+      });
+      boundsObserver.observe(rootEl, { attributes: true, attributeFilter: ['class'] });
+    }
 
-      const distance = Math.min(3.5, Math.hypot(deltaX, deltaY) / 60);
+    window.addEventListener('pointermove', (e) => {
+      if (!eyeLeftEl || !eyeRightEl || isMinimized || isHidden) return;
+      pendingPointerX = e.clientX;
+      pendingPointerY = e.clientY;
+      if (eyeRafId !== null) return;
 
-      const eyeShiftX = Math.cos(angle) * distance;
-      const eyeShiftY = Math.sin(angle) * distance;
+      eyeRafId = requestAnimationFrame(() => {
+        eyeRafId = null;
+        if (!botCenterX && !botCenterY) updateBotCenter();
 
-      eyeLeftEl.setAttribute('cx', (64 + eyeShiftX).toFixed(2));
-      eyeLeftEl.setAttribute('cy', (72 + eyeShiftY).toFixed(2));
+        const deltaX = pendingPointerX - botCenterX;
+        const deltaY = pendingPointerY - botCenterY;
+        const angle = Math.atan2(deltaY, deltaX);
+        const distance = Math.min(3.5, Math.hypot(deltaX, deltaY) / 60);
 
-      eyeRightEl.setAttribute('cx', (96 + eyeShiftX).toFixed(2));
-      eyeRightEl.setAttribute('cy', (72 + eyeShiftY).toFixed(2));
-    });
+        const eyeShiftX = Math.cos(angle) * distance;
+        const eyeShiftY = Math.sin(angle) * distance;
+
+        eyeLeftEl.setAttribute('cx', (64 + eyeShiftX).toFixed(2));
+        eyeLeftEl.setAttribute('cy', (72 + eyeShiftY).toFixed(2));
+        eyeRightEl.setAttribute('cx', (96 + eyeShiftX).toFixed(2));
+        eyeRightEl.setAttribute('cy', (72 + eyeShiftY).toFixed(2));
+      });
+    }, { passive: true });
   }
 
   // --------------------------------------------------------------------------
@@ -483,6 +527,9 @@
         if (e.target.closest('#robot-menu-replay-btn')) {
           e.stopPropagation();
           expandAssistant();
+          if (window.EmergiconGestures && typeof window.EmergiconGestures.start === 'function') {
+            window.EmergiconGestures.start();
+          }
           renderStep(0);
           return;
         }

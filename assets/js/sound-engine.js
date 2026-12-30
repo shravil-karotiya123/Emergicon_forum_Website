@@ -177,7 +177,7 @@
       forumAudioEl.src = forumAudioConfig.src;
       forumAudioEl.loop = forumAudioConfig.loop;
       forumAudioEl.volume = 0;
-      forumAudioEl.preload = 'auto';
+      forumAudioEl.preload = 'none';
       forumAudioEl.muted = isForumMuted;
     }
 

@@ -111,10 +111,23 @@
   // --------------------------------------------------------------------------
   let isTracking = false;
   let isCameraRequested = false;
+  let isMediaPipeLoading = false;
   let cameraStream = null;
   let videoEl = null;
   let airCursorEl = null;
   let lastHoveredElement = null;
+  let lastFrameTimestamp = 0;
+  let loopRafId = null;
+
+  const isMobileGestureDisabled = () => {
+    const mq = window.matchMedia && window.matchMedia('(max-width: 768px), (pointer: coarse)').matches;
+    const uaMobile = Boolean(
+      (navigator.userAgentData && navigator.userAgentData.mobile) ||
+      /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent || '')
+    );
+    return mq || uaMobile;
+  };
+  const MIN_FRAME_INTERVAL = 42; // ~24fps desktop when enabled
 
   const filterX = new OneEuroFilter(0.85, 0.015, 1.0);
   const filterY = new OneEuroFilter(0.85, 0.015, 1.0);
@@ -140,46 +153,76 @@
   let useMediaPipe = false;
 
   // --------------------------------------------------------------------------
-  // 4. AUTO-INITIALIZE ON DOM READY & BACKGROUND START
+  // 4. LAZY OPT-IN INITIALIZATION (DISABLED ON MOBILE / TOUCH DEVICES)
   // --------------------------------------------------------------------------
   document.addEventListener('DOMContentLoaded', () => {
-    airCursorEl = document.getElementById('air-cursor');
-
-    cvCanvas = document.createElement('canvas');
-    cvCanvas.width = CV_W;
-    cvCanvas.height = CV_H;
-    cvCtx = cvCanvas.getContext('2d', { willReadFrequently: true });
-
-    // Background hidden video element
-    videoEl = document.getElementById('gesture-video');
-    if (!videoEl) {
-      videoEl = document.createElement('video');
-      videoEl.id = 'gesture-video';
-      videoEl.setAttribute('playsinline', '');
-      videoEl.setAttribute('muted', '');
-      videoEl.style.display = 'none';
-      document.body.appendChild(videoEl);
+    if (isMobileGestureDisabled()) {
+      stopGestures();
+      return;
     }
-
-    autoStartCamera();
-
-    const startOnInteraction = () => {
-      if (!isCameraRequested) autoStartCamera();
-      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-      window.removeEventListener('click', startOnInteraction);
-      window.removeEventListener('keydown', startOnInteraction);
-      window.removeEventListener('touchstart', startOnInteraction);
-    };
-
-    window.addEventListener('click', startOnInteraction, { once: true });
-    window.addEventListener('keydown', startOnInteraction, { once: true });
-    window.addEventListener('touchstart', startOnInteraction, { once: true });
+    airCursorEl = document.getElementById('air-cursor');
+    videoEl = document.getElementById('gesture-video');
   });
 
-  // Background Auto-Start Camera
-  async function autoStartCamera() {
-    if (isCameraRequested) return;
+  window.addEventListener('resize', () => {
+    if (isMobileGestureDisabled() && isTracking) {
+      stopGestures();
+    }
+  }, { passive: true });
+
+  function ensureCVResources() {
+    if (!cvCanvas) {
+      cvCanvas = document.createElement('canvas');
+      cvCanvas.width = CV_W;
+      cvCanvas.height = CV_H;
+      cvCtx = cvCanvas.getContext('2d', { willReadFrequently: true });
+    }
+    if (!videoEl) {
+      videoEl = document.getElementById('gesture-video');
+      if (!videoEl) {
+        videoEl = document.createElement('video');
+        videoEl.id = 'gesture-video';
+        videoEl.setAttribute('playsinline', '');
+        videoEl.setAttribute('muted', '');
+        videoEl.style.display = 'none';
+        document.body.appendChild(videoEl);
+      }
+    }
+  }
+
+  function loadMediaPipeScript() {
+    if (typeof Hands !== 'undefined') return Promise.resolve(true);
+    if (isMediaPipeLoading) return Promise.resolve(false);
+    isMediaPipeLoading = true;
+
+    return new Promise((resolve) => {
+      const script = document.createElement('script');
+      script.src = 'https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js';
+      script.crossOrigin = 'anonymous';
+      script.async = true;
+      script.onload = () => {
+        isMediaPipeLoading = false;
+        resolve(typeof Hands !== 'undefined');
+      };
+      script.onerror = () => {
+        isMediaPipeLoading = false;
+        resolve(false);
+      };
+      document.head.appendChild(script);
+    });
+  }
+
+  // Opt-In Camera & MediaPipe Startup (desktop only)
+  async function startGestures() {
+    if (isMobileGestureDisabled()) return;
+    if (isTracking || isCameraRequested) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      console.warn('Camera API not available for gesture controls.');
+      return;
+    }
+
     isCameraRequested = true;
+    ensureCVResources();
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
@@ -194,7 +237,8 @@
       isTracking = true;
       lastHandTimestamp = Date.now();
 
-      if (typeof Hands !== 'undefined') {
+      const mpLoaded = await loadMediaPipeScript();
+      if (mpLoaded && typeof Hands !== 'undefined') {
         try {
           initMediaPipe();
           useMediaPipe = true;
@@ -203,12 +247,50 @@
         }
       }
 
-      requestAnimationFrame(frameProcessingLoop);
+      if (loopRafId === null) {
+        loopRafId = requestAnimationFrame(frameProcessingLoop);
+      }
     } catch (err) {
-      console.warn('Background gesture camera waiting for permission:', err.message);
+      console.warn('Gesture camera waiting for permission:', err.message);
       isCameraRequested = false;
     }
   }
+
+  function stopGestures() {
+    isTracking = false;
+    isCameraRequested = false;
+    autoScrollVelocity = 0;
+
+    if (loopRafId !== null) {
+      cancelAnimationFrame(loopRafId);
+      loopRafId = null;
+    }
+    if (cameraStream) {
+      cameraStream.getTracks().forEach((track) => track.stop());
+      cameraStream = null;
+    }
+    if (videoEl) {
+      videoEl.srcObject = null;
+    }
+    if (airCursorEl) {
+      airCursorEl.classList.remove('visible', 'aiming', 'locked', 'pinching');
+    }
+    if (lastHoveredElement) {
+      dispatchSyntheticHover(null, null);
+    }
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && isTracking) {
+      autoScrollVelocity = 0;
+      if (loopRafId !== null) {
+        cancelAnimationFrame(loopRafId);
+        loopRafId = null;
+      }
+    } else if (!document.hidden && isTracking && loopRafId === null) {
+      loopRafId = requestAnimationFrame(frameProcessingLoop);
+    }
+  });
 
   function initMediaPipe() {
     if (mpHands) return;
@@ -228,13 +310,22 @@
   }
 
   // --------------------------------------------------------------------------
-  // 5. MAIN PROCESSING LOOP (60–120 FPS)
+  // 5. THROTTLED PROCESSING LOOP (OPT-IN ONLY)
   // --------------------------------------------------------------------------
-  async function frameProcessingLoop() {
-    if (!isTracking || !videoEl || videoEl.readyState < 2) {
-      if (isTracking) requestAnimationFrame(frameProcessingLoop);
+  async function frameProcessingLoop(rafTime) {
+    loopRafId = null;
+    if (!isTracking || document.hidden) return;
+
+    if (!videoEl || videoEl.readyState < 2) {
+      loopRafId = requestAnimationFrame(frameProcessingLoop);
       return;
     }
+
+    if (rafTime - lastFrameTimestamp < MIN_FRAME_INTERVAL) {
+      loopRafId = requestAnimationFrame(frameProcessingLoop);
+      return;
+    }
+    lastFrameTimestamp = rafTime;
 
     const now = Date.now();
 
@@ -263,8 +354,8 @@
       processNativeCV();
     }
 
-    if (isTracking) {
-      requestAnimationFrame(frameProcessingLoop);
+    if (isTracking && !document.hidden) {
+      loopRafId = requestAnimationFrame(frameProcessingLoop);
     }
   }
 
@@ -642,7 +733,7 @@
     const targetEl = document.elementFromPoint(x, y);
     if (!targetEl) return;
 
-    const clickable = targetEl.closest('a, button, .forum-widget-btn, .club-pinwheel-card, .clubs-focal-hub, .clubs-btn, .carousel-3d-card, .carousel-btn, .carousel-dot, .carousel-view-btn, .carousel-expand-btn, .orbit-card-3d, .co-curved-card, .co-team-card, .orbit-btn, .orbit-dot, .contact-icon-btn, .team-modal-close-btn, .team-modal-btn, .showcase-gallery-card, .showcase-close-btn, #showcase-rsvp-btn, .rsvp-trigger, .back-to-top-btn, select, input, [role="button"]');
+    const clickable = targetEl.closest('a, button, .forum-widget-btn, .club-pinwheel-card, .clubs-focal-hub, .clubs-btn, .carousel-3d-card, .carousel-btn, .carousel-dot, .carousel-view-btn, .carousel-expand-btn, .orbit-card-3d, .co-3d-card, .co-curved-card, .co-team-card, .co-scroller-btn, .co-scroller-dot, .orbit-btn, .orbit-dot, .contact-icon-btn, .team-modal-close-btn, .team-modal-btn, .showcase-gallery-card, .showcase-close-btn, #showcase-rsvp-btn, .rsvp-trigger, .back-to-top-btn, select, input, [role="button"]');
     if (clickable) {
       clickable.dispatchEvent(new MouseEvent('mousedown', { clientX: x, clientY: y, bubbles: true }));
       clickable.dispatchEvent(new MouseEvent('mouseup', { clientX: x, clientY: y, bubbles: true }));
@@ -651,4 +742,10 @@
       targetEl.click();
     }
   }
+
+  window.EmergiconGestures = {
+    start: startGestures,
+    stop: stopGestures,
+    isActive: () => isTracking
+  };
 })();

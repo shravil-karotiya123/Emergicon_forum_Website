@@ -280,6 +280,9 @@
   let dotsContainer = null;
   let showcaseOverlay = null;
   let cards = [];
+  let dotEls = [];
+  let cachedSpacingConfig = null;
+  let lastViewportWidth = window.innerWidth;
 
   const totalCards = galleryEventsData.length;
 
@@ -320,7 +323,7 @@
     if (isShowcaseModalOpen) return;
 
     autoShowcaseTimer = setInterval(() => {
-      if (!isDragging && !isAutoShowcasePaused && isGalleryInViewport && !isShowcaseModalOpen) {
+      if (!isDragging && !isAutoShowcasePaused && isGalleryInViewport && !isShowcaseModalOpen && !document.hidden) {
         nextSlide();
       }
     }, 4000);
@@ -372,6 +375,7 @@
     trackEl.innerHTML = '';
     if (dotsContainer) dotsContainer.innerHTML = '';
     cards = [];
+    dotEls = [];
 
     galleryEventsData.forEach((evt, idx) => {
       // 1. Create 3D Card
@@ -427,6 +431,7 @@
           goToIndex(idx);
         });
         dotsContainer.appendChild(dot);
+        dotEls.push(dot);
       }
     });
   }
@@ -434,15 +439,23 @@
   // --------------------------------------------------------------------------
   // 6. 3D PERSPECTIVE PHYSICS ENGINE (GPU TRANSFORM COMPUTATION)
   // --------------------------------------------------------------------------
-  function getSpacingConfig() {
+  function computeSpacingConfig() {
     const w = window.innerWidth;
+    lastViewportWidth = w;
     if (w > 1200) {
-      return { spacing: 380, zStep: 150, rotStep: 24, scaleStep: 0.14, blurStep: 1.5 };
+      return { spacing: 380, zStep: 150, rotStep: 24, scaleStep: 0.14, blurStep: 1.5, useBlur: true };
     } else if (w > 768) {
-      return { spacing: 290, zStep: 130, rotStep: 20, scaleStep: 0.15, blurStep: 1.5 };
+      return { spacing: 290, zStep: 130, rotStep: 20, scaleStep: 0.15, blurStep: 1.2, useBlur: true };
     } else {
-      return { spacing: 210, zStep: 100, rotStep: 16, scaleStep: 0.16, blurStep: 1.0 };
+      return { spacing: 210, zStep: 100, rotStep: 16, scaleStep: 0.16, blurStep: 0, useBlur: false };
     }
+  }
+
+  function getSpacingConfig() {
+    if (!cachedSpacingConfig) {
+      cachedSpacingConfig = computeSpacingConfig();
+    }
+    return cachedSpacingConfig;
   }
 
   function updateCardsLayout(progress, immediate = false) {
@@ -473,7 +486,7 @@
       const rotY = -sign * Math.min(absDiff, 1.8) * config.rotStep;
       const scale = Math.max(0.68, 1 - absDiff * config.scaleStep);
       const opacity = Math.max(0, 1 - absDiff * 0.28);
-      const blurVal = Math.min(6, absDiff * config.blurStep);
+      const blurVal = config.useBlur ? Math.min(6, absDiff * config.blurStep) : 0;
       const zIndex = Math.round(100 - absDiff * 20);
 
       card.style.zIndex = zIndex;
@@ -496,14 +509,9 @@
     });
 
     // Update Pagination Dots
-    if (dotsContainer) {
-      const dots = dotsContainer.querySelectorAll('.carousel-dot');
-      dots.forEach((dot, dIdx) => {
-        if (dIdx === activeWrappedIdx) {
-          dot.classList.add('active');
-        } else {
-          dot.classList.remove('active');
-        }
+    if (dotEls.length) {
+      dotEls.forEach((dot, dIdx) => {
+        dot.classList.toggle('active', dIdx === activeWrappedIdx);
       });
     }
   }
@@ -620,7 +628,7 @@
         .map((imgObj, pIdx) => `
           <div class="showcase-gallery-card ${pIdx === 0 ? 'featured-photo' : ''}" data-photo-src="${imgObj.src}" data-photo-title="${imgObj.title}" data-photo-caption="${imgObj.caption}">
             <div class="showcase-gallery-img-wrap">
-              <img src="${imgObj.src}" alt="${imgObj.title}" class="showcase-gallery-img" loading="lazy">
+              <img src="${imgObj.src}" alt="${imgObj.title}" class="showcase-gallery-img" loading="lazy" decoding="async">
               <div class="showcase-photo-overlay">
                 <span class="showcase-photo-title">${imgObj.title}</span>
                 <span class="showcase-photo-caption">${imgObj.caption}</span>
@@ -719,7 +727,7 @@
     };
 
     stageEl.addEventListener('mousedown', onPointerDown);
-    window.addEventListener('mousemove', onPointerMove);
+    window.addEventListener('mousemove', onPointerMove, { passive: true });
     window.addEventListener('mouseup', onPointerUp);
 
     stageEl.addEventListener('touchstart', onPointerDown, { passive: true });
@@ -852,8 +860,11 @@
 
     // 9. Window Resize
     window.addEventListener('resize', () => {
+      if (window.innerWidth !== lastViewportWidth) {
+        cachedSpacingConfig = computeSpacingConfig();
+      }
       updateCardsLayout(currentProgress, true);
-    });
+    }, { passive: true });
   }
 
   // --------------------------------------------------------------------------

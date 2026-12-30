@@ -79,16 +79,25 @@ body {
   position: relative;
 }
 
-/* Analog Film Grain Texture Overlay (Very Subtle 2.5%) */
+/* Analog Film Grain Texture Overlay (Static tiled PNG — zero runtime SVG filter cost) */
 .noise-overlay {
   position: fixed;
   inset: 0;
   width: 100vw;
   height: 100vh;
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)' opacity='0.025'/%3E%3C/svg%3E");
+  background-image: url("data:image/png;base64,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");
+  background-repeat: repeat;
+  background-size: 64px 64px;
   pointer-events: none;
   z-index: 999;
   opacity: 0.55;
+  contain: strict;
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .noise-overlay {
+    display: none;
+  }
 }
 
 /* Background Canvas Layer */
@@ -118,10 +127,15 @@ body {
   background-color: #FFFFFF;
   border-radius: 50%;
   position: fixed;
+  top: 0;
+  left: 0;
   pointer-events: none;
   z-index: 9999;
-  transform: translate(-50%, -50%);
-  transition: opacity 0.2s ease, transform 0.08s ease;
+  margin-top: -2px;
+  margin-left: -2px;
+  transform: translate3d(-100px, -100px, 0);
+  will-change: transform;
+  transition: opacity 0.2s ease;
 }
 
 #cursor-ring {
@@ -130,10 +144,22 @@ body {
   border: 1px solid rgba(255, 255, 255, 0.2);
   border-radius: 50%;
   position: fixed;
+  top: 0;
+  left: 0;
   pointer-events: none;
   z-index: 9998;
-  transform: translate(-50%, -50%);
-  transition: width 0.3s ease, height 0.3s ease, border-color 0.3s ease, transform 0.06s ease;
+  margin-top: -13px;
+  margin-left: -13px;
+  transform: translate3d(-100px, -100px, 0);
+  will-change: transform;
+  transition: width 0.3s ease, height 0.3s ease, margin 0.3s ease, border-color 0.3s ease;
+}
+
+@media (pointer: coarse) {
+  #cursor-dot,
+  #cursor-ring {
+    display: none;
+  }
 }
 
 /* Containers */
@@ -291,4 +317,16 @@ body {
 section {
   position: relative;
   padding: clamp(4.5rem, 8vh, 7rem) 0;
+}
+
+/* Defer layout/paint work for offscreen below-the-fold sections */
+#about,
+#team,
+#clubs,
+#gallery,
+#faculty,
+#contact,
+.footer-section {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 750px;
 }

@@ -14,16 +14,26 @@
       gsap.registerPlugin(ScrollTrigger);
     }
 
-    // Navbar state on scroll
+    // Navbar state on scroll (passive + rAF-throttled)
     const navbar = document.getElementById('main-navbar');
     if (navbar) {
-      window.addEventListener('scroll', () => {
-        if (window.scrollY > 40) {
-          navbar.classList.add('scrolled');
-        } else {
-          navbar.classList.remove('scrolled');
+      let lastScrolled = null;
+      let scrollTicking = false;
+      const syncNavbar = () => {
+        scrollTicking = false;
+        const isScrolled = window.scrollY > 40;
+        if (isScrolled !== lastScrolled) {
+          lastScrolled = isScrolled;
+          navbar.classList.toggle('scrolled', isScrolled);
         }
-      });
+      };
+      syncNavbar();
+      window.addEventListener('scroll', () => {
+        if (!scrollTicking) {
+          scrollTicking = true;
+          requestAnimationFrame(syncNavbar);
+        }
+      }, { passive: true });
     }
 
     // Staggered Editorial Section Reveals
@@ -69,19 +79,29 @@
     initMagneticButtons();
   }
 
-  // Magnetic Hover Physics
+  // Magnetic Hover Physics (desktop only, cached rect avoids layout thrash)
   function initMagneticButtons() {
+    if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) return;
+
     const btns = document.querySelectorAll('.btn-primary, .btn-outline');
     btns.forEach((btn) => {
-      btn.addEventListener('mousemove', (e) => {
-        const rect = btn.getBoundingClientRect();
-        const x = e.clientX - rect.left - rect.width / 2;
-        const y = e.clientY - rect.top - rect.height / 2;
-        btn.style.transform = `translate(${x * 0.12}px, ${y * 0.12}px)`;
+      let rect = null;
+      btn.addEventListener('mouseenter', () => {
+        rect = btn.getBoundingClientRect();
+        btn.style.willChange = 'transform';
       });
 
+      btn.addEventListener('mousemove', (e) => {
+        if (!rect) return;
+        const x = e.clientX - rect.left - rect.width / 2;
+        const y = e.clientY - rect.top - rect.height / 2;
+        btn.style.transform = `translate3d(${(x * 0.12).toFixed(1)}px, ${(y * 0.12).toFixed(1)}px, 0)`;
+      }, { passive: true });
+
       btn.addEventListener('mouseleave', () => {
-        btn.style.transform = 'translate(0px, 0px)';
+        rect = null;
+        btn.style.transform = '';
+        btn.style.willChange = '';
       });
     });
   }
